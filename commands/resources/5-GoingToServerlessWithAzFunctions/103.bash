@@ -51,3 +51,32 @@ func host start
 
 #Go to the browser and test the function app:
 # http://localhost:7071/api/HTTPTriggerFunction
+
+
+
+#------------------------------------------------------------------------------------------------------------
+#-------------------------------------------CREATE TIMER TRIGGER --------------------------------------------
+#------------------------------------------------------------------------------------------------------------
+
+
+#Create the Timer Trigger
+#func new --template "Timer trigger" --name TimerTriggerFunction
+mkdir functions/TimerTriggerFunction
+func  function new --name TimerTriggerFunction --template "Timer trigger"
+# Run the next commands to start the function app and test it locally:
+npm i && npm run build
+
+
+
+
+
+
+
+#------------------------------------------------------------------------------------------------------------
+#-------------------------------------------CREATE TIMER TRIGGER .NET --------------------------------------------
+#------------------------------------------------------------------------------------------------------------
+mkdir timer-trigger-isolated
+cd timer-trigger-isolated
+func init --worker-runtime dotnet-isolated --target-framework net10.0
+
+func new --template TimerTrigger --name TimerTriggerDotnet
