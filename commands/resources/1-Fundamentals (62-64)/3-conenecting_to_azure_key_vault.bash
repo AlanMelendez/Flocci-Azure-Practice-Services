@@ -5,7 +5,7 @@ az keyvault create \
   --location eastus \
 
 {
-  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.KeyVault/vaults/azure-book-kv",
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.KeyVault/vaults/azure-book-kv", # <keyvault-resource-id>
   "location": "eastus",
   "name": "azure-book-kv",
   "properties": {

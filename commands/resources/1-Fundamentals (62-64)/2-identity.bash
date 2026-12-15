@@ -1,7 +1,7 @@
 
 # Azure web app information:
 {
-  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.Web/sites/book-test-api",
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.Web/sites/book-test-api", # <managed-identity-resource-id>
   "kind": "app,linux",
   "location": "eastus",
   "name": "book-test-api",
@@ -21,7 +21,7 @@
 az identity create -n azure-book-identity -g azure-book-lab
 {
   "clientId": "0c5b4dda-0dcf-402a-91cc-da83842a3e3c",
-  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.ManagedIdentity/userAssignedIdentities/azure-book-identity", #Resource ID of the identity
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.ManagedIdentity/userAssignedIdentities/azure-book-identity", # <managed-identity-resource-id>
   "location": "eastus",
   "name": "azure-book-identity",
   "principalId": "61d31245-f091-4fb5-b571-a9db12c48768",
@@ -34,8 +34,8 @@ az identity create -n azure-book-identity -g azure-book-lab
 # Create a system-assigned managed identity for the web app and assign the user-assigned identity to it
 az webapp identity assign -n book-test-api -g azure-book-lab --identities [system]  /subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.ManagedIdentity/userAssignedIdentities/azure-book-identity
 {
-  "principalId": "d0e8676d-5cac-4707-bc0c-491e69e62245",
-  "tenantId": "00000000-0000-0000-0000-000000000002",
+  "principalId": "d0e8676d-5cac-4707-bc0c-491e69e62245", #<system-assigned-principal-id> or <managed-identity-object-id>
+  "tenantId": "00000000-0000-0000-0000-000000000002", #<tenant-id>
   "type": "SystemAssigned, UserAssigned",
   "userAssignedIdentities": {
     "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/azure-book-lab/providers/Microsoft.ManagedIdentity/userAssignedIdentities/azure-book-identity": {
@@ -50,7 +50,7 @@ az webapp identity show \
   -n book-test-api \
   -g azure-book-lab
 {
-  "principalId": "d0e8676d-5cac-4707-bc0c-491e69e62245",
+  "principalId": "d0e8676d-5cac-4707-bc0c-491e69e62245", 
   "tenantId": "00000000-0000-0000-0000-000000000002",
   "type": "SystemAssigned, UserAssigned",
   "userAssignedIdentities": {
