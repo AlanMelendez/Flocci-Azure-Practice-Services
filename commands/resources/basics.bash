@@ -33,3 +33,20 @@ az webapp create \
   --name book-test-api \
   --resource-group azure-book-lab \
   --plan book-plan
+
+#4. Create a storage account for the function app
+az storage account create \
+  --name booktestfuncstorage \
+  --location eastus \
+  --resource-group azure-book-lab 
+
+
+# 5. Create a function app 
+az functionapp create \
+  --consumption-plan-location eastus \
+  --name book-test-func \
+  --os-type Linux \
+  --resource-group azure-book-lab \
+  --runtime dotnet-isolated \
+  --storage-account booktestfuncstorage \
+  --functions-version 4
