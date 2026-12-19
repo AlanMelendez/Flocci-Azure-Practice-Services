@@ -1,3 +1,23 @@
+# Deploy a .NET Azure Function with GitHub Actions
+
+
+This lab deploys an HTTP trigger to Azure Functions on the Flex Consumption plan. GitHub Actions signs in through OpenID Connect (OIDC) using a user-assigned managed identity.
+
+| Lab setting | Value |
+| --- | --- |
+| Repository | [AlanMelendez/afd-ch-05](https://github.com/AlanMelendez/afd-ch-05) |
+| Branch | `main` |
+| Project | `DeployingInfrastructure.csproj` |
+| Runtime | .NET 8 isolated · Azure Functions v4 |
+| Region | `eastus` |
+
+[Infrastructure](#1-configure-the-lab) · [Identity and access](#5-create-the-deployment-identity) · [Workflow](#8-configure-github-actions) · [HTTP tests](#10-test-the-http-trigger) · [Cleanup](#11-clean-up-azure-resources)
+
+## 1. Configure the lab
+
+Use the same Bash session throughout the lab. Sign in to Azure CLI and GitHub CLI, then open the repository root. Confirm that Azure CLI is using the intended subscription. Replace the example app and storage names if they are already taken.
+
+```bash
 export RG="azure-book-lab"
 export REGION="eastus"
 export STORAGE="alanbookstorage"
@@ -5,52 +25,74 @@ export APP="alan-book-function"
 export IDENTITY="github-identity"
 export BUDGET="book-budget"
 export SUB_ID=$(az account show --query id -o tsv)
+```
 
+## 2. Create the resource group
 
-#Create the resource group
+Create the group and verify its location.
+
+```bash
 az group create \
-    --name "$RG" \
-    --location "$REGION"
+  --name "$RG" \
+  --location "$REGION"
+```
 
-# Check if the storage account already exists
+```bash
+az group show \
+  --name "$RG" \
+  --output table
+```
+
+### Check storage account name availability
+
+Look for `NameAvailable` set to `True`. If the name is taken, change `STORAGE` and repeat the check.
+
+```bash
 az storage account check-name \
-    --name "$STORAGE" \
-    --output table
+  --name "$STORAGE" \
+  --output table
+```
 
-# If we have a error, verify if the provider are alread registered
+### Troubleshoot provider registration
+
+If the check fails, inspect the storage provider’s registration status.
+
+```bash
 az provider show \
   --namespace Microsoft.Storage \
   --query registrationState \
   --output tsv
-NotRegistered
+```
 
-# Run the following command if the output of the previous command is NotRegistered
+If the result is `NotRegistered`, register the provider and repeat the name check.
+
+```bash
 az provider register \
   --namespace Microsoft.Storage \
   --wait
+```
 
-#Check again if the name is available.
+## 3. Set a monthly budget
 
+Replace the email placeholder. The budget covers this resource group and sends an alert when actual costs exceed 50% of one billing currency unit.
 
-#If returns true, create the storage account.
-az group show \
-  --name "$RG" \
-  --output table
+> **Cost reminder** — A budget alert does not stop spending. Delete the lab resources when you finish.
 
-
-
-
-## Create the budget
+```bash
 export EMAIL="your-email@example.com"
 export AMOUNT=1
 export START_DATE=$(date -u +%Y-%m-01)
+```
 
-# Define the budget endpoint.
+```bash
 export SCOPE="/subscriptions/$SUB_ID/resourceGroups/$RG"
 
 export BUDGET_URL="https://management.azure.com$SCOPE/providers/Microsoft.Consumption/budgets/$BUDGET?api-version=2024-08-01"
+```
 
-#Create the budget:
+### Create the budget
+
+```bash
 az rest \
   --method PUT \
   --url "$BUDGET_URL" \
@@ -74,25 +116,25 @@ az rest \
     }
   }" \
   --output none
+```
 
+### Verify the alert
 
-
-#Verify the budget was created successfully:
+```bash
 az rest \
   --method GET \
   --url "$BUDGET_URL" \
   --query "properties.{Amount:amount,Period:timeGrain,Alert:notifications.CostAlert.enabled}" \
   --output table
+```
 
-#Expected results:
-Amount    Period
---------  --------
-1.0       Monthly
+Check for a monthly amount of `1` and an enabled alert.
 
+## 4. Provision storage and the Function App
 
+### Create a storage account
 
-#Now, let's create the storage account.
-
+```bash
 az storage account create \
   --name "$STORAGE" \
   --resource-group "$RG" \
@@ -104,9 +146,11 @@ az storage account create \
   --min-tls-version TLS1_2 \
   --allow-blob-public-access false \
   --output table
+```
 
+Verify the provisioning status.
 
-#Verify the deployment:
+```bash
 az storage account show \
   --name "$STORAGE" \
   --resource-group "$RG" \
@@ -118,50 +162,62 @@ az storage account show \
     Region:location
   }" \
   --output table
+```
 
-  #Output
-  Name             Status     SKU           Region
----------------  ---------  ------------  --------
-alanbookstorage  Succeeded  Standard_LRS  eastus
+| Name | Status | SKU | Region |
+| --- | --- | --- | --- |
+| alanbookstorage | Succeeded | Standard_LRS | eastus |
 
+### Check runtime availability
 
+Match the runtime version to the target framework in the project file. Verify that the region supports it before continuing.
 
-
-#Set .NET VERSION variable
+```bash
 export DOTNET_VERSION="8.0"
+```
 
-#Verify azure runtime availability for .NET 8.0
+```bash
 az functionapp list-flexconsumption-runtimes \
   --location "$REGION" \
   --runtime dotnet-isolated \
   --output table
+```
 
+### Create the Function App
 
-# Create the function app with the consumption plan and .NET 8.0 runtime
+This configuration uses 512 MB instances and disables automatic creation of Application Insights.
+
+```bash
 az functionapp create \
-    --name "$APP" \
-    --resource-group "$RG" \
-    --subscription "$SUB_ID" \
-    --storage-account "$STORAGE" \
+  --name "$APP" \
+  --resource-group "$RG" \
+  --subscription "$SUB_ID" \
+  --storage-account "$STORAGE" \
   --flexconsumption-location "$REGION" \
-    --runtime dotnet-isolated \
-    --runtime-version "$DOTNET_VERSION" \
-    --instance-memory 512 \
-    --disable-app-insights true \
-    --functions-version 4 \
-    --output table
+  --runtime dotnet-isolated \
+  --runtime-version "$DOTNET_VERSION" \
+  --instance-memory 512 \
+  --disable-app-insights true \
+  --functions-version 4 \
+  --output table
+```
 
+## 5. Create the deployment identity
 
+GitHub Actions will use this identity to sign in to Azure.
 
-## Create a MANAGED IDENTITY for the function app
+```bash
 az identity create \
-    --name "$IDENTITY" \
-    --resource-group "$RG" \
-    --location "$REGION" \
-    --subscription "$SUB_ID" \
-    --output table
+  --name "$IDENTITY" \
+  --resource-group "$RG" \
+  --location "$REGION" \
+  --subscription "$SUB_ID" \
+  --output table
+```
 
-# Save its identifiers:
+Save the client, principal, and tenant IDs for the following steps.
+
+```bash
 export CLIENT_ID=$(az identity show \
   -g "$RG" -n "$IDENTITY" \
   --query clientId -o tsv)
@@ -172,29 +228,31 @@ export PRINCIPAL_ID=$(az identity show \
 
 export TENANT_ID=$(az account show \
   --query tenantId -o tsv)
+```
 
+Verify that `github-identity` appears in `eastus`.
 
-#Verify the identity
+```bash
 az identity show \
-    --name "$IDENTITY" \
-    --resource-group "$RG" \
-    --query "{Name:name, Location:location}" \
-    --output table
+  --name "$IDENTITY" \
+  --resource-group "$RG" \
+  --query "{Name:name, Location:location}" \
+  --output table
+```
 
-    #output
-    Name             Location
----------------  ----------
-github-identity  eastus
+## 6. Assign the Azure role
 
-# Next, we'll configure Azure RBAC using the principle of least privilege, granting GitHub permission to deploy exclusively to your Function App.
-# Role Based Access Control 
-Component	Description	                    Our configuration
-Principal	Who receives permissions	    github-identity
-Role	    What permissions are granted	Website Contributor
-Scope	    Where permissions apply	        alan-book-function
+Scope the role assignment to the Function App.
 
+| RBAC component | Purpose | Lab value |
+| --- | --- | --- |
+| Principal | Receives the permissions | `github-identity` |
+| Role | Defines allowed actions | Website Contributor |
+| Scope | Limits where the role applies | `alan-book-function` |
 
-#Get the function APP Resource ID
+Get the app’s resource ID and assign the role.
+
+```bash
 export APP_ID=$(az functionapp show \
   --name "$APP" \
   --resource-group "$RG" \
@@ -202,16 +260,18 @@ export APP_ID=$(az functionapp show \
   --query id \
   --output tsv)
 
-
 az role assignment create \
-    --assignee-object-id "$PRINCIPAL_ID" \
-    --assignee-principal-type ServicePrincipal \
-    --role "Website Contributor" \
-    --scope "$APP_ID" \
-    --subscription "$SUB_ID" \
-    --output table
+  --assignee-object-id "$PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal \
+  --role "Website Contributor" \
+  --scope "$APP_ID" \
+  --subscription "$SUB_ID" \
+  --output table
+```
 
-#Verify the assignment
+Verify the assignment for the managed identity.
+
+```bash
 az role assignment list \
   --scope "$APP_ID" \
   --subscription "$SUB_ID" \
@@ -220,22 +280,20 @@ az role assignment list \
     Type:principalType
   }" \
   --output table
+```
 
+## 7. Configure OIDC federation
 
-  # Configure OIDC Federation (OpenID Connect)
-  #Navigate to your local GitHub repository.
+### Check the GitHub repository
 
-  gh auth status
+Run these commands from the repository root. Confirm the owner, repository, and default branch before creating the credential.
 
-  alandev@alandev:~/A_APPS_DOCKER/Flocci-AZ/commands/resources/5-GoingToServerlessWithAzFunctions/DeployingInfrastructure$ gh auth status
-github.com
-  ✓ Logged in to github.com as AlanMelendez (/home/alandev/.config/gh/hosts.yml)
-  ✓ Git operations for github.com configured to use https protocol.
-  ✓ Token: *******************
+```bash
+gh auth status
+```
 
-
-#If GitHub CLI is installed and authenticated, execute:
-  gh api 'repos/{owner}/{repo}' \
+```bash
+gh api 'repos/{owner}/{repo}' \
   --jq '{
     Owner: .owner.login,
     OwnerID: .owner.id,
@@ -244,36 +302,34 @@ github.com
     Branch: .default_branch,
     Created: .created_at
   }'
+```
 
-  {"Branch":"main","Created":"2026-12-19T01:18:59Z","Owner":"AlanMelendez","OwnerID": *****,"Repository":"afd-ch-05","RepositoryID":*******}
+Save the repository details.
 
-
-#Define the variables:
+```bash
 export OWNER=$(gh api 'repos/{owner}/{repo}' --jq '.owner.login')
-
 export OWNER_ID=$(gh api 'repos/{owner}/{repo}' --jq '.owner.id')
-
 export REPO=$(gh api 'repos/{owner}/{repo}' --jq '.name')
-
 export REPO_ID=$(gh api 'repos/{owner}/{repo}' --jq '.id')
-
 export BRANCH=$(gh api 'repos/{owner}/{repo}' --jq '.default_branch')
+```
 
+### Define the trust relationship
 
-#Configure de OIDC parameters:
+This lab uses GitHub’s immutable subject format with owner and repository IDs. The subject must match the branch used by the deployment job. This example assumes `main` and no GitHub environment.
+
+```bash
 export ISSUER="https://token.actions.githubusercontent.com"
-
 export AUDIENCE="api://AzureADTokenExchange"
-
 export CREDENTIAL="github-federation"
+```
 
-
-#Assuming your repository was recently created and uses GitHub's default immutable subject format:
-
+```bash
 export SUBJECT="repo:${OWNER}@${OWNER_ID}/${REPO}@${REPO_ID}:ref:refs/heads/${BRANCH}"
+```
 
-# Next, we'll create the federated credential
-alandev@alandev:~/A_APPS_DOCKER/Flocci-AZ/commands/resources/5-GoingToServerlessWithAzFunctions/DeployingInfrastructure$ 
+### Create and verify the federated credential
+
 ```bash
 az identity federated-credential create \
   --name "$CREDENTIAL" \
@@ -285,13 +341,15 @@ az identity federated-credential create \
   --audiences "$AUDIENCE" \
   --output table
 ```
+
+Example credential for this lab
+
 ```text
 Issuer                                       Name               ResourceGroup    Subject
 -------------------------------------------  -----------------  ---------------  -------------------------------------------------------------------
 https://token.actions.githubusercontent.com  github-federation  azure-book-lab   repo:AlanMelendez@73464077/afd-ch-05@1502733689:ref:refs/heads/main
 ```
 
-#Verify the configuration:
 ```bash
 az identity federated-credential list \
   --identity-name "$IDENTITY" \
@@ -303,35 +361,34 @@ az identity federated-credential list \
     Subject:subject
   }" \
   --output table
-
 ```
 
-## Configure GitHub Actions variables
+## 8. Configure GitHub Actions
 
-It put the following variables into your GitHub repository that will be used in the workflow to deploy your Azure Function App.
+### Set repository variables
+
+The workflow reads these five values from the repository’s Actions variables.
 
 ```bash
-
 gh variable set AZURE_CLIENT_ID --body "$CLIENT_ID"
-
 gh variable set AZURE_TENANT_ID --body "$TENANT_ID"
-
 gh variable set AZURE_SUBSCRIPTION_ID --body "$SUB_ID"
-
 gh variable set AZURE_FUNCTIONAPP_NAME --body "$APP"
-
 gh variable set DOTNET_VERSION --body "${DOTNET_VERSION}.x"
-
 ```
 
+### Create the workflow file
 
+From the repository root, open `.github/workflows/deploy.yml`.
 
-# Now create the workflow directory (You need to be placed into the repository root)
+```bash
 mkdir -p .github/workflows
 nano .github/workflows/deploy.yml
+```
+
+Paste the following YAML and save the file. A push to `main` starts the workflow. You can also run it manually from `main`.
 
 ```yaml
-
 name: Deploy Azure Function
 
 on:
@@ -392,52 +449,34 @@ jobs:
         with:
           app-name: ${{ env.APP_NAME }}
           package: ${{ runner.temp }}/publish
-
 ```
 
-## Verify sensitive files are excluded
-git ls-files | grep -E 'local.settings.json|\.env$'
+### Check for tracked configuration files
 
-## Monitor the pipeline execution in GitHub Actions. If the workflow completes successfully, your Azure Function App will be deployed and ready to use.
+Review any matches for sensitive values before committing the workflow and pushing it to `main`.
+
+```bash
+git ls-files | grep -E 'local.settings.json|\.env$'
+```
+
+## 9. Monitor the deployment
+
+After pushing, select the deployment run for your commit.
+
 ```bash
 gh run list --limit 3
 
 gh run watch
-
 ```
 
-```bash
+### Recorded run
 
-efreshing run status every 3 seconds. Press Ctrl+C to quit.
+[Run 50435558779](https://github.com/AlanMelendez/afd-ch-05/actions/runs/50435558779) completed successfully. The build and deployment job took **1 minute 31 seconds**.
 
-* main Deploy Azure Function · 50435558779
-Triggered via push less than a minute ago
+<details>
+<summary>View the completed job and compiler warnings</summary>
 
-JOBS
-* build-and-deploy (ID 155619201464)
-  ✓ Set up job
-  ✓ Checkout repository
-  ✓ Setup .NET SDK
-  * Restore dependencies
-  * Build application
-  * Publish application
-  * Authenticate with Azure
-  * Deploy Azure Function
-  * Post Setup .NET SDK
-  * Post Checkout repository
-
-```
-
-
-
-alandev@alandev:~/A_APPS_DOCKER/Flocci-AZ/commands/resources/5-GoingToServerlessWithAzFunctions/DeployingInfrastructure$ gh run list --limit 3
-STATUS  TITLE                                         WORKFLOW               BRANCH  EVENT  ID           ELAPSED  AGE                   
-*       ci: configure Azure Functions deployment ...  Deploy Azure Function  main    push   50435558779  23s      less than a minute ago
-alandev@alandev:~/A_APPS_DOCKER/Flocci-AZ/commands/resources/5-GoingToServerlessWithAzFunctions/DeployingInfrastructure$ 
-
-```bash
-gh run watch
-? Select a workflow run * ci: configure Azure Functions deployment with OIDC, Deploy Azure Function [main] 32s ago
+```text
 ✓ main Deploy Azure Function · 50435558779
 Triggered via push about 1 minute ago
 
@@ -455,39 +494,23 @@ JOBS
   ✓ Post Setup .NET SDK
   ✓ Post Checkout repository
   ✓ Complete job
-
-ANNOTATIONS
-! Converting null literal or possible null value to non-nullable type.
-build-and-deploy: HttpTriggerFunction.cs#32
-
-! Converting null literal or possible null value to non-nullable type.
-build-and-deploy: HttpTriggerFunction.cs#31
-
-! Converting null literal or possible null value to non-nullable type.
-build-and-deploy: HttpTriggerFunction.cs#25
-
-! Converting null literal or possible null value to non-nullable type.
-build-and-deploy: HttpTriggerFunction.cs#32
-
-! Converting null literal or possible null value to non-nullable type.
-build-and-deploy: HttpTriggerFunction.cs#31
-
-! Converting null literal or possible null value to non-nullable type.
-build-and-deploy: HttpTriggerFunction.cs#25
-
-
-✓ Run Deploy Azure Function (50435558779) completed with 'success'
 ```
 
+The compiler reported the same nullable warning twice at each of lines 25, 31, and 32 in `HttpTriggerFunction.cs`.
 
-## Test the deployment function:
+```text
+! Converting null literal or possible null value to non-nullable type.
+```
 
-1. List deployed functions
-2. Check the application status
-3. Review yout implementation code
+</details>
+
+## 10. Test the HTTP trigger
+
+### Confirm the deployment
+
+List the functions, check the app status, and review the implementation.
 
 ```bash
-
 az functionapp function list \
   --name "$APP" \
   --resource-group "$RG" \
@@ -496,7 +519,6 @@ az functionapp function list \
     URL:invokeUrlTemplate
   }" \
   --output table
-
 
 az functionapp show \
   --name "$APP" \
@@ -508,24 +530,22 @@ az functionapp show \
   }" \
   --output table
 
-
 cat -n HttpTriggerFunction.cs
-
 ```
 
+### GET request
 
-## Test the endpoint
+Use the URL returned by the function list command if it differs from this example.
 
 ```bash
 export URL="https://alan-book-function.azurewebsites.net/api/httptriggerfunction"
 
 curl -i "$URL?name=Alan"
-
 ```
 
-#### Expected output:
+Recorded response
 
-```bash
+```text
 HTTP/1.1 200 OK
 Content-Type: text/plain; charset=utf-8
 Date: Sat, 19 Dec 2026 03:12:23 GMT
@@ -535,11 +555,47 @@ Transfer-Encoding: chunked
 Hello, Alan. This HTTP triggered function executed successfully.
 ```
 
-### Post request
+### POST request
+
+Send the same name in a JSON body and compare the greeting with the GET response.
 
 ```bash
-
 curl -i -X POST "$URL" \
   -H "Content-Type: application/json" \
   -d '{"name":"Alan"}'
+```
+
+## 11. Clean up Azure resources
+
+Review the group’s contents before deleting anything.
+
+```bash
+az resource list \
+  --resource-group "$RG" \
+  --subscription "$SUB_ID" \
+  --output table
+```
+
+> **Warning** — Deleting the resource group removes every resource inside it. Confirm that the group contains only this lab’s resources.
+
+```bash
+az group delete \
+  --name "$RG" \
+  --subscription "$SUB_ID"
+```
+
+Verify that the group no longer exists. The expected result is `false`.
+
+```bash
+az group exists \
+  --name "$RG" \
+  --subscription "$SUB_ID"
+```
+
+Check the subscription for any remaining lab resources.
+
+```bash
+az resource list \
+  --subscription "$SUB_ID" \
+  --output table
 ```
